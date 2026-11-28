@@ -1,0 +1,68 @@
+schema: spec-driven
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+context: |
+  DoorKit is a deterministic game engine for retro BBS door games in which
+  LLMs supply content but never touch state.
+
+  PRIME DIRECTIVE: "The LLM proposes; the engine validates and bounds." The
+  LLM emits structured ContentProposals (narration, dialogue, effects). The
+  engine validates them against schema, game legality, and caps, then
+  adjudicates. The LLM never rolls dice, never mutates state, never decides
+  outcomes — except where a game's rules module delegates adjudication to
+  engine-owned dice, in which case the LLM only narrates the rolled result.
+
+  ARCHITECTURE:
+  - Layer 0 core: event journal, Randomness Service with seed banks, turn
+    loop with declared phases, ContentProposal schema + Validation Gate,
+    degraded mode. Deterministic, no LLM, fully offline-testable.
+  - Layer 1 content services behind interfaces: Narrator, NPC Actor, Scribe;
+    budget governor with silent seed-bank degradation. Director is deferred
+    until a second game needs it.
+  - Layer 2 game modules: a game = manifest + rules module + prompt kit +
+    seed bank + NPC dossiers. Thesis: a new game is mostly content and
+    config.
+  - Layer 3 platform shell: hosting, accounts, daily-turn economy,
+    leaderboards — server-rendered htmx terminal UI, never React/SPA.
+
+  KEY DECISIONS:
+  - The event journal records RESOLVED FACTS (including dice results); replay
+    is re-materialization, not re-simulation; rejected LLM proposals are
+    journaled too.
+  - The seed bank and the LLM speak the SAME ContentProposal schema — seeds
+    are frozen proposals with tags, preconditions, narration, and mechanical
+    effects.
+  - Degraded mode (LLM down / broke / three strikes) is a first-class game
+    state the player sees, not an error path.
+  - The budget governor counts regeneration retries against token budgets.
+
+  NON-GOALS (v1): no multiplayer, no mobile/native clients, no freeform
+  sandbox mode, no payments.
+
+  CONSTRAINTS:
+  - LLM access via any OpenAI-compatible endpoint, config-driven (env:
+    LLM_BASE_URL, LLM_API_KEY, LLM_MODEL).
+  - DoorKit is published as a versioned npm package; games are SEPARATE repos
+    consuming it as a dependency.
+  - BarneySplat v1 at /Users/rkiles/git/barney-splat is the untouched
+    reference implementation — read it for proven patterns (streaming JSON
+    extraction, sanitization, censored-refusal flow), never modify it.
+  - BarneySplat v2 (new repo) is the first consumer and the v1 success
+    signal: playable end-to-end on the published package, full session
+    replayable from the journal with the LLM disabled.
+  - UI standardization: DoorKit owns a versioned view-model render contract +
+    standardized SSE transport + an htmx terminal UI kit (CRT theme, per-game
+    theming via CSS custom properties, overridable partials). Games write
+    zero UI code by default.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+rules:
+  proposal:
+    - State explicitly what is out of scope
+    - Every change must be completable in one session
+  tasks:
+    - Preserve engine authority: the LLM never mutates state, rolls dice, or decides outcomes
