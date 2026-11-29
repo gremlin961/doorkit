@@ -7,7 +7,11 @@
  * rolls dice, never mutates state, never decides outcomes.
  *
  * Engine code lands via OpenSpec changes (see ROADMAP.md and
- * openspec/config.yaml). This placeholder exists only so the toolchain
- * (typecheck / test / lint) is verified end-to-end before real code arrives.
+ * openspec/config.yaml). Layer 0 starts here: the event journal records
+ * every resolved fact as a typed event; replay is re-materialization from
+ * the journal, never re-simulation.
  */
 export const DOORKIT_VERSION = '0.0.1' as const;
+
+// Layer 0 core — event journal (openspec/changes/event-journal).
+export * from './journal/index.js';
