@@ -15,3 +15,12 @@ export const DOORKIT_VERSION = '0.0.1' as const;
 
 // Layer 0 core — event journal (openspec/changes/event-journal).
 export * from './journal/index.js';
+
+// Layer 0 core — randomness service (openspec/changes/randomness-service).
+//
+// Engine authority: this service is the engine's ONLY source of randomness
+// and outcomes. The LLM never rolls dice and never decides outcomes — where
+// a game's rules module delegates adjudication to engine-owned dice, the
+// LLM only narrates the recorded result. Every draw is journaled as a
+// resolved fact, so sessions replay from the journal alone.
+export * from './randomness/index.js';
