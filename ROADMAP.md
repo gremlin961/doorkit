@@ -8,7 +8,7 @@ what is out of scope. Standing constraints live in `openspec/config.yaml`.
 
 - [x] `event-journal` — append-only journal of RESOLVED FACTS (dice results included); rejected LLM proposals journaled too; replay is re-materialization, not re-simulation.
 - [x] `randomness-service` — engine-owned dice / Randomness Service with seed banks; the only source of outcomes.
-- [ ] `content-proposal-schema` — the single ContentProposal schema (tags, preconditions, narration, mechanical effects) shared by LLM output and frozen seed-bank entries.
+- [x] `content-proposal-schema` — the single ContentProposal schema (tags, preconditions, narration, mechanical effects) shared by LLM output and frozen seed-bank entries.
 - [ ] `validation-gate` — validate proposals against schema, game legality, and caps before adjudication.
 - [ ] `turn-loop` — turn loop with declared phases; code owns the structure, never the LLM.
 - [ ] `degraded-mode` — LLM down / broke / three strikes is a first-class game state the player sees, not an error path.
