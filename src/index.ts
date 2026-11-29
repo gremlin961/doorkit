@@ -53,3 +53,12 @@ export * from './gate/index.js';
 // about content and mutates nothing; replay folds the journal through the
 // same application semantics live play used.
 export * from './turn/index.js';
+
+// Layer 0 core — degraded mode (openspec/changes/degraded-mode).
+//
+// Degradation (LLM down / broke / three strikes) as first-class, journaled
+// game state the player sees — never an error path. Triggers are reported
+// by callers, never detected; transitions are degraded.entered /
+// degraded.exited facts; the status initializes from the journal and
+// replay re-materializes it through the tolerant fold.
+export * from './degraded/index.js';
