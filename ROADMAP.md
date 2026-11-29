@@ -10,7 +10,7 @@ what is out of scope. Standing constraints live in `openspec/config.yaml`.
 - [x] `randomness-service` — engine-owned dice / Randomness Service with seed banks; the only source of outcomes.
 - [x] `content-proposal-schema` — the single ContentProposal schema (tags, preconditions, narration, mechanical effects) shared by LLM output and frozen seed-bank entries.
 - [x] `validation-gate` — validate proposals against schema, game legality, and caps before adjudication.
-- [ ] `turn-loop` — turn loop with declared phases; code owns the structure, never the LLM.
+- [x] `turn-loop` — turn loop with declared phases; code owns the structure, never the LLM.
 - [ ] `degraded-mode` — LLM down / broke / three strikes is a first-class game state the player sees, not an error path.
 
 ## Phase 2 — Layer 1 content services (behind interfaces)
