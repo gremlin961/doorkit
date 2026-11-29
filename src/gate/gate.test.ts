@@ -254,6 +254,81 @@ describe('game legality', () => {
   });
 });
 
+describe('effect applicability (game legality)', () => {
+  it('rejects add to a missing path, naming the effect and the path', () => {
+    const journal = createJournal();
+    const gate = createValidationGate({ journal });
+    const decision = gate.evaluate(
+      validProposal({ preconditions: [], effects: [{ path: 'silver', op: 'add', value: 5 }] }),
+      gameState(),
+    );
+    expect(decision.accepted).toBe(false);
+    expect(decision.reasons).toEqual([
+      'effects[0] cannot apply: path "silver" is missing from state',
+    ]);
+    const [event] = decisions(journal);
+    expect(event.type).toBe(CONTENT_REJECTED);
+  });
+
+  it('rejects add to a non-number, naming the effect', () => {
+    const journal = createJournal();
+    const gate = createValidationGate({ journal });
+    const decision = gate.evaluate(
+      validProposal({ preconditions: [], effects: [{ path: 'location', op: 'add', value: 5 }] }),
+      gameState(),
+    );
+    expect(decision.accepted).toBe(false);
+    expect(decision.reasons).toEqual([
+      'effects[0] cannot apply: path "location" is not a number',
+    ]);
+  });
+
+  it('accepts set into absent intermediates', () => {
+    const journal = createJournal();
+    const gate = createValidationGate({ journal });
+    const decision = gate.evaluate(
+      validProposal({ preconditions: [], effects: [{ path: 'quest.stage', op: 'set', value: 2 }] }),
+      gameState(),
+    );
+    expect(decision.accepted).toBe(true);
+    const [event] = decisions(journal);
+    expect(event.type).toBe(CONTENT_ACCEPTED);
+  });
+
+  it('rejects set across a non-object intermediate, naming the effect', () => {
+    const journal = createJournal();
+    const gate = createValidationGate({ journal });
+    const decision = gate.evaluate(
+      validProposal({
+        preconditions: [],
+        effects: [{ path: 'location.district', op: 'set', value: 'harbor' }],
+      }),
+      gameState(),
+    );
+    expect(decision.accepted).toBe(false);
+    expect(decision.reasons).toEqual([
+      'effects[0] cannot apply: path "location" is not an object',
+    ]);
+  });
+
+  it('accumulates inapplicability with other legality failures', () => {
+    const journal = createJournal();
+    const gate = createValidationGate({ journal });
+    const decision = gate.evaluate(
+      validProposal({
+        preconditions: [{ path: 'gold', op: 'gte', value: 999 }],
+        effects: [{ path: 'silver', op: 'add', value: 5 }],
+      }),
+      gameState({ gold: 25 }),
+    );
+    expect(decision.accepted).toBe(false);
+    expect(decision.reasons).toEqual([
+      'preconditions[0] failed: expected gold gte 999, got 25',
+      'effects[0] cannot apply: path "silver" is missing from state',
+    ]);
+  });
+});
+
 describe('caps', () => {
   it('rejects over-cap narration, tags, preconditions, and effects', () => {
     const journal = createJournal();

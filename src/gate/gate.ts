@@ -4,10 +4,11 @@
  * Every proposal — LLM-emitted or seed-bank-frozen — passes through here.
  * The gate checks, in a fixed order: schema validity (short-circuiting —
  * a malformed proposal has no trustworthy fields), configured caps, and
- * game legality (every precondition must hold against the supplied state).
- * It then appends exactly one decision event to the journal —
- * `content.accepted` or `content.rejected` with complete reasons — and
- * returns the decision. Rejection is a normal outcome, never an error.
+ * game legality — every precondition must hold against the supplied state,
+ * and every effect must be applicable to it. It then appends exactly one
+ * decision event to the journal — `content.accepted` or `content.rejected`
+ * with complete reasons — and returns the decision. Rejection is a normal
+ * outcome, never an error.
  *
  * The gate never mutates state: preconditions are evaluated against the
  * state as given, and applying accepted effects is adjudication, which
@@ -25,6 +26,7 @@ import { validateContentProposal } from '../proposal/index.js';
 import type { ContentProposal, ProposalCondition } from '../proposal/index.js';
 import { GateError } from './errors.js';
 import { deepEqual, display, resolvePath } from './paths.js';
+import { effectIssue } from '../turn/effects.js';
 import type {
   GateCaps,
   GateConfig,
@@ -217,13 +219,19 @@ export function createValidationGate(config: GateConfig): ValidationGate {
       }
       const valid = proposal as ContentProposal;
 
-      // 2. Caps, then 3. legality — both accumulate so one evaluation
-      // reports every problem.
+      // 2. Caps, then 3. legality — preconditions and effect applicability
+      // both accumulate, so one evaluation reports every problem.
       const reasons: string[] = [];
       checkCaps(valid, caps, reasons);
       valid.preconditions.forEach((condition, index) =>
         checkPrecondition(condition, index, state, reasons),
       );
+      valid.effects.forEach((effect, index) => {
+        const issue = effectIssue(effect, state as JsonObject);
+        if (issue !== null) {
+          reasons.push(`effects[${index}] cannot apply: ${issue}`);
+        }
+      });
 
       if (reasons.length > 0) {
         journal.append(CONTENT_REJECTED, {

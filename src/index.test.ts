@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { DOORKIT_VERSION } from './index.js';
 import {
   CONTENT_PROPOSAL_SCHEMA_VERSION,
+  coreEventTypeDefinitions,
+  createEventTypeRegistry,
   createJournal,
   createRandomness,
+  createTurnLoop,
   createValidationGate,
   DICE_ROLLED,
+  turnEventDefinitions,
   validateContentProposal,
 } from './index.js';
 
@@ -65,5 +69,33 @@ describe('validation gate (package root export)', () => {
     expect(decision.accepted).toBe(true);
     expect(journal.events).toHaveLength(1);
     expect(journal.events[0]!.type).toBe('content.accepted');
+  });
+});
+
+describe('turn loop (package root export)', () => {
+  it('exposes the loop from the package root and runs a declared turn', () => {
+    const journal = createJournal(
+      createEventTypeRegistry([...coreEventTypeDefinitions, ...turnEventDefinitions]),
+    );
+    const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
+    const result = loop.runTurn({
+      turn: 1,
+      phases: ['action'],
+      state: { gold: 100 },
+      source: () => ({
+        tags: ['tavern'],
+        preconditions: [{ path: 'gold', op: 'gte', value: 50 }],
+        narration: 'You buy the room a round.',
+        effects: [{ path: 'gold', op: 'add', value: -50 }],
+      }),
+    });
+    expect(result.state).toEqual({ gold: 50 });
+    expect(result.phases[0]!.status).toBe('completed');
+    expect(journal.events.map((event) => event.type)).toEqual([
+      'turn.started',
+      'content.accepted',
+      'state.delta',
+      'turn.phase_completed',
+    ]);
   });
 });

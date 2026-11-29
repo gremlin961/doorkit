@@ -43,3 +43,13 @@ export * from './proposal/index.js';
 // gate never mutates state — the LLM never mutates state or decides
 // outcomes; the gate decides and records, the turn loop applies.
 export * from './gate/index.js';
+
+// Layer 0 core — turn loop (openspec/changes/turn-loop).
+//
+// Code owns the turn structure, never the LLM: declared phases run in
+// their declared order (journaled as facts), every proposal passes the
+// gate, accepted effects apply in order as journaled state deltas, and
+// exhausted phases skip with journaled reasons. The loop decides nothing
+// about content and mutates nothing; replay folds the journal through the
+// same application semantics live play used.
+export * from './turn/index.js';
