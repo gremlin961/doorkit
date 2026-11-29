@@ -65,4 +65,4 @@ rules:
     - State explicitly what is out of scope
     - Every change must be completable in one session
   tasks:
-    - Preserve engine authority: the LLM never mutates state, rolls dice, or decides outcomes
+    - "Preserve engine authority: the LLM never mutates state, rolls dice, or decides outcomes"
