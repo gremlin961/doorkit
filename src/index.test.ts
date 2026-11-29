@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DOORKIT_VERSION } from './index.js';
-import { createJournal, createRandomness, DICE_ROLLED } from './index.js';
+import {
+  CONTENT_PROPOSAL_SCHEMA_VERSION,
+  createJournal,
+  createRandomness,
+  DICE_ROLLED,
+  validateContentProposal,
+} from './index.js';
 
 describe('toolchain smoke', () => {
   it('runs vitest against strict-mode ESM TypeScript', () => {
@@ -26,5 +32,18 @@ describe('randomness service (package root export)', () => {
     expect(total).toBe(rolls[0]! + rolls[1]!);
     expect(journal.events).toHaveLength(1);
     expect(journal.events[0]!.type).toBe(DICE_ROLLED);
+  });
+});
+
+describe('content proposal schema (package root export)', () => {
+  it('exposes the proposal schema and validator from the package root', () => {
+    expect(CONTENT_PROPOSAL_SCHEMA_VERSION).toBe(1);
+    const proposal = {
+      tags: ['combat'],
+      preconditions: [{ path: 'hp', op: 'gt', value: 0 }],
+      narration: 'The goblin lunges.',
+      effects: [{ path: 'hp', op: 'add', value: -2 }],
+    };
+    expect(validateContentProposal(proposal)).toEqual({ ok: true });
   });
 });

@@ -24,3 +24,13 @@ export * from './journal/index.js';
 // LLM only narrates the recorded result. Every draw is journaled as a
 // resolved fact, so sessions replay from the journal alone.
 export * from './randomness/index.js';
+
+// Layer 0 core — content proposal schema (openspec/changes/content-proposal-schema).
+//
+// The single ContentProposal shape shared by LLM output and frozen
+// seed-bank entries: tags, preconditions, narration, mechanical effects.
+// The engine validates proposals against this schema and bounds them —
+// the LLM never mutates state or decides outcomes. Evaluating
+// preconditions and enforcing caps belong to the validation gate;
+// applying effects belongs to the turn loop.
+export * from './proposal/index.js';
