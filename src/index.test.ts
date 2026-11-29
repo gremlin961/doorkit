@@ -4,6 +4,7 @@ import {
   CONTENT_PROPOSAL_SCHEMA_VERSION,
   createJournal,
   createRandomness,
+  createValidationGate,
   DICE_ROLLED,
   validateContentProposal,
 } from './index.js';
@@ -45,5 +46,24 @@ describe('content proposal schema (package root export)', () => {
       effects: [{ path: 'hp', op: 'add', value: -2 }],
     };
     expect(validateContentProposal(proposal)).toEqual({ ok: true });
+  });
+});
+
+describe('validation gate (package root export)', () => {
+  it('exposes the gate from the package root and journals its decision', () => {
+    const journal = createJournal();
+    const gate = createValidationGate({ journal });
+    const decision = gate.evaluate(
+      {
+        tags: ['combat'],
+        preconditions: [{ path: 'hp', op: 'gt', value: 0 }],
+        narration: 'The goblin lunges.',
+        effects: [{ path: 'hp', op: 'add', value: -2 }],
+      },
+      { hp: 10 },
+    );
+    expect(decision.accepted).toBe(true);
+    expect(journal.events).toHaveLength(1);
+    expect(journal.events[0]!.type).toBe('content.accepted');
   });
 });

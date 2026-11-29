@@ -34,3 +34,12 @@ export * from './randomness/index.js';
 // preconditions and enforcing caps belong to the validation gate;
 // applying effects belongs to the turn loop.
 export * from './proposal/index.js';
+
+// Layer 0 core — validation gate (openspec/changes/validation-gate).
+//
+// The engine's checkpoint before adjudication: schema validation, caps,
+// and game-legality preconditions against current state, with every
+// accept/reject decision journaled as a fact with complete reasons. The
+// gate never mutates state — the LLM never mutates state or decides
+// outcomes; the gate decides and records, the turn loop applies.
+export * from './gate/index.js';
