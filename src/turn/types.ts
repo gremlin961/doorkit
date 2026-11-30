@@ -38,9 +38,11 @@ export interface ProposalRequest {
 
 /**
  * Supplies proposals for phases. Returns a proposal-shaped value (the gate
- * validates it) or `null` to decline the attempt. Layer 0 tests use
- * deterministic sources; Layer 1 services adapt LLM output and seed banks
- * to this interface.
+ * validates it) or `null` to decline the attempt — either directly or as
+ * the promise of one, since Layer 1 services (LLM-backed) are inherently
+ * async; the loop awaits the promise and evaluates the resolved value.
+ * Layer 0 tests use deterministic sources; Layer 1 services adapt LLM
+ * output and seed banks to this interface.
  */
 export type ProposalSource = (request: ProposalRequest) => unknown;
 
@@ -77,12 +79,15 @@ export interface TurnResult {
   readonly phases: readonly PhaseOutcome[];
 }
 
-/** The owner of turn structure. */
+/**
+ * The owner of turn structure.
+ */
 export interface TurnLoop {
   /**
    * Run one turn: journal the declared structure, run each phase in order
    * (source → gate → apply), and return the resulting state plus per-phase
-   * outcomes. The input state is not mutated.
+   * outcomes. The source may answer synchronously or with a promise; the
+   * loop awaits it either way. The input state is not mutated.
    */
-  runTurn(request: TurnRequest): TurnResult;
+  runTurn(request: TurnRequest): Promise<TurnResult>;
 }

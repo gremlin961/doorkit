@@ -62,3 +62,24 @@ export * from './turn/index.js';
 // degraded.exited facts; the status initializes from the journal and
 // replay re-materializes it through the tolerant fold.
 export * from './degraded/index.js';
+
+// Layer 1 — the LLM seam (openspec/changes/narrator-service).
+//
+// The shared transport boundary to any OpenAI-compatible endpoint,
+// config-driven via env (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL; the key
+// never enters tracked files or logs). Transport only: the client never
+// parses, judges, or retries — extraction and refusal detection are pure
+// utilities, and every Layer 1 content service consumes the seam behind
+// the injectable LlmClient interface, so tests run fully offline.
+export * from './llm/index.js';
+
+// Layer 1 — the narrator (openspec/changes/narrator-service).
+//
+// The first content service: narration through the ContentProposal
+// pipeline. The narrator proposes, the loop's gate disposes — it adapts
+// LLM output into proposal candidates (returned unmodified; the gate is
+// the sanitizer), declines on every LLM failure instead of throwing, and
+// reports llm_down to the degradation tracker when the LLM is
+// unreachable. It owns no state, calls no gate, journals nothing, and
+// retries nothing: the turn loop remains the single checkpoint.
+export * from './narrator/index.js';

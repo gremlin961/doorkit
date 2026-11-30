@@ -2,7 +2,8 @@
  * Tests for the turn loop: declared order, the proposal pipeline (source →
  * gate → apply), retries and skips, state threading without mutation,
  * typed errors, and replay consistency — folding the journal reproduces
- * live play exactly.
+ * live play exactly. Sources may answer synchronously or with a promise;
+ * the loop awaits either.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -39,6 +40,19 @@ function captureLoopError(fn: () => unknown): TurnLoopError {
   throw new Error('expected the call to throw TurnLoopError');
 }
 
+/** Awaits a promise, expecting rejection with TurnLoopError; returns that error. */
+async function captureTurnRejection(promise: Promise<unknown>): Promise<TurnLoopError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof TurnLoopError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('expected the promise to reject with TurnLoopError');
+}
+
 /** A journal with the core and turn event types registered. */
 function createGameJournal(): Journal {
   return createJournal(
@@ -69,11 +83,11 @@ describe('declared structure', () => {
     effects: [],
   };
 
-  it('runs phases in declared order and journals the structure', () => {
+  it('runs phases in declared order and journals the structure', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
     const requested: string[] = [];
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 3,
       phases: ['setup', 'action', 'closing'],
       state: initialState,
@@ -91,10 +105,10 @@ describe('declared structure', () => {
     expect(started.payload).toEqual({ turn: 3, phases: ['setup', 'action', 'closing'] });
   });
 
-  it('the source cannot alter the structure: every declared phase runs', () => {
+  it('the source cannot alter the structure: every declared phase runs', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 1,
       phases: ['a', 'b'],
       state: initialState,
@@ -105,10 +119,10 @@ describe('declared structure', () => {
 });
 
 describe('the proposal pipeline', () => {
-  it('applies accepted effects, journals the delta and completion, and threads state', () => {
+  it('applies accepted effects, journals the delta and completion, and threads state', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 1,
       phases: ['spend', 'reward'],
       state: initialState,
@@ -151,11 +165,11 @@ describe('the proposal pipeline', () => {
     });
   });
 
-  it('retries rejected proposals and records every rejection', () => {
+  it('retries rejected proposals and records every rejection', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
     let attempt = 0;
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 1,
       phases: ['action'],
       state: initialState,
@@ -174,11 +188,11 @@ describe('the proposal pipeline', () => {
     expect(journal.events.filter((event) => event.type === STATE_DELTA)).toHaveLength(1);
   });
 
-  it('passes the previous attempts reasons to the source on retry', () => {
+  it('passes the previous attempts reasons to the source on retry', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
     const seen: (readonly string[] | undefined)[] = [];
-    loop.runTurn({
+    await loop.runTurn({
       turn: 1,
       phases: ['action'],
       state: initialState,
@@ -190,10 +204,10 @@ describe('the proposal pipeline', () => {
     expect(seen).toEqual([undefined, ['source returned no proposal'], ['source returned no proposal']]);
   });
 
-  it('skips a phase after exhausting attempts and continues the turn', () => {
+  it('skips a phase after exhausting attempts and continues the turn', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 2,
       phases: ['doomed', 'fine'],
       state: initialState,
@@ -221,14 +235,14 @@ describe('the proposal pipeline', () => {
     expect(types.indexOf(TURN_PHASE_SKIPPED)).toBeLessThan(types.lastIndexOf(STATE_DELTA));
   });
 
-  it('honors a configured maxAttempts', () => {
+  it('honors a configured maxAttempts', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({
       journal,
       gate: createValidationGate({ journal }),
       maxAttempts: 1,
     });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 1,
       phases: ['action'],
       state: initialState,
@@ -236,21 +250,77 @@ describe('the proposal pipeline', () => {
     });
     expect(result.phases[0]).toMatchObject({ status: 'skipped', attempts: 1 });
   });
+
+  it('awaits an async source and evaluates the resolved candidate', async () => {
+    const journal = createGameJournal();
+    const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
+    const result = await loop.runTurn({
+      turn: 1,
+      phases: ['action'],
+      state: initialState,
+      source: () => Promise.resolve(buyRound),
+    });
+    expect(result.phases[0]).toMatchObject({ status: 'completed', attempts: 1 });
+    expect(result.phases[0]!.proposal).toEqual(buyRound);
+    expect(journal.events.filter((event) => event.type === STATE_DELTA)).toHaveLength(1);
+  });
+
+  it('an async decline consumes an attempt and skips after exhaustion', async () => {
+    const journal = createGameJournal();
+    const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
+    const result = await loop.runTurn({
+      turn: 1,
+      phases: ['action'],
+      state: initialState,
+      source: () => Promise.resolve(null),
+    });
+    expect(result.phases[0]).toMatchObject({
+      status: 'skipped',
+      attempts: 3,
+      reasons: ['source returned no proposal'],
+    });
+  });
+
+  it('a synchronous source is unchanged by async support', async () => {
+    const journal = createGameJournal();
+    const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
+    const result = await loop.runTurn({
+      turn: 1,
+      phases: ['action'],
+      state: initialState,
+      source: constantSource(buyRound),
+    });
+    expect(result.phases[0]).toMatchObject({ status: 'completed', attempts: 1 });
+  });
+
+  it('a rejecting source propagates its rejection', async () => {
+    const journal = createGameJournal();
+    const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
+    const boom = new Error('source exploded');
+    await expect(
+      loop.runTurn({
+        turn: 1,
+        phases: ['action'],
+        state: initialState,
+        source: () => Promise.reject(boom),
+      }),
+    ).rejects.toBe(boom);
+  });
 });
 
 describe('state threading without mutation', () => {
-  it('never mutates the state of the caller', () => {
+  it('never mutates the state of the caller', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
     const before = structuredClone(initialState);
-    loop.runTurn({ turn: 1, phases: ['action'], state: initialState, source: constantSource(buyRound) });
+    await loop.runTurn({ turn: 1, phases: ['action'], state: initialState, source: constantSource(buyRound) });
     expect(initialState).toEqual(before);
   });
 
-  it('a skipped phase leaves state unchanged for later phases', () => {
+  it('a skipped phase leaves state unchanged for later phases', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 1,
       phases: ['doomed', 'check'],
       state: initialState,
@@ -269,10 +339,10 @@ describe('state threading without mutation', () => {
 });
 
 describe('replay consistency', () => {
-  it('folding the journaled deltas re-materializes the live result', () => {
+  it('folding the journaled deltas re-materializes the live result', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 4,
       phases: ['spend', 'reward', 'bonus'],
       state: initialState,
@@ -305,10 +375,10 @@ describe('replay consistency', () => {
     expect(replayed).toEqual(result.state);
   });
 
-  it('reMaterialize with a composed reducer equals the live result', () => {
+  it('reMaterialize with a composed reducer equals the live result', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
-    const result = loop.runTurn({
+    const result = await loop.runTurn({
       turn: 1,
       phases: ['spend'],
       state: initialState,
@@ -343,21 +413,21 @@ describe('error boundary', () => {
     }
   });
 
-  it('rejects invalid turn requests before journaling anything', () => {
+  it('rejects invalid turn requests before journaling anything', async () => {
     const journal = createGameJournal();
     const loop = createTurnLoop({ journal, gate: createValidationGate({ journal }) });
     const source = constantSource(buyRound);
-    const cases: [() => unknown, TurnLoopError['code']][] = [
-      [() => loop.runTurn({ turn: 0, phases: ['a'], state: initialState, source }), 'INVALID_TURN'],
-      [() => loop.runTurn({ turn: 1.5, phases: ['a'], state: initialState, source }), 'INVALID_TURN'],
-      [() => loop.runTurn({ turn: 1, phases: [], state: initialState, source }), 'INVALID_PHASES'],
-      [() => loop.runTurn({ turn: 1, phases: [''], state: initialState, source }), 'INVALID_PHASES'],
-      [() => loop.runTurn({ turn: 1, phases: 'a' as unknown as string[], state: initialState, source }), 'INVALID_PHASES'],
-      [() => loop.runTurn({ turn: 1, phases: ['a'], state: null as unknown as JsonObject, source }), 'INVALID_STATE'],
-      [() => loop.runTurn({ turn: 1, phases: ['a'], state: 42 as unknown as JsonObject, source }), 'INVALID_STATE'],
+    const cases: [Promise<unknown>, TurnLoopError['code']][] = [
+      [loop.runTurn({ turn: 0, phases: ['a'], state: initialState, source }), 'INVALID_TURN'],
+      [loop.runTurn({ turn: 1.5, phases: ['a'], state: initialState, source }), 'INVALID_TURN'],
+      [loop.runTurn({ turn: 1, phases: [], state: initialState, source }), 'INVALID_PHASES'],
+      [loop.runTurn({ turn: 1, phases: [''], state: initialState, source }), 'INVALID_PHASES'],
+      [loop.runTurn({ turn: 1, phases: 'a' as unknown as string[], state: initialState, source }), 'INVALID_PHASES'],
+      [loop.runTurn({ turn: 1, phases: ['a'], state: null as unknown as JsonObject, source }), 'INVALID_STATE'],
+      [loop.runTurn({ turn: 1, phases: ['a'], state: 42 as unknown as JsonObject, source }), 'INVALID_STATE'],
     ];
-    for (const [call, code] of cases) {
-      expect(captureLoopError(call).code).toBe(code);
+    for (const [promise, code] of cases) {
+      expect((await captureTurnRejection(promise)).code).toBe(code);
     }
     expect(journal.events).toHaveLength(0);
   });

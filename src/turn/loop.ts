@@ -10,6 +10,11 @@
  * journaled with reasons — and the turn continues. Skipping is a normal
  * outcome, never an error; the degraded-mode change builds on it.
  *
+ * The source may return its proposal as a promise (Layer 1 content
+ * services are inherently async); the loop awaits it and evaluates the
+ * resolved value. Synchronous sources behave exactly as before, and a
+ * rejecting source propagates, as a throwing sync source always has.
+ *
  * The loop decides nothing about content and mutates nothing: the gate is
  * the single checkpoint, the loop threads state and journals facts, and
  * the caller's state object is left untouched.
@@ -61,15 +66,15 @@ export function createTurnLoop(config: TurnLoopConfig): TurnLoop {
   }
 
   /** Runs one phase to completion or exhaustion; returns its outcome and state. */
-  function runPhase(
+  async function runPhase(
     turn: number,
     phase: string,
     state: JsonObject,
     source: ProposalSource,
-  ): { outcome: PhaseOutcome; state: JsonObject } {
+  ): Promise<{ outcome: PhaseOutcome; state: JsonObject }> {
     let lastReasons: string[] = [];
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-      const proposal = source({
+      const proposal = await source({
         turn,
         phase,
         state,
@@ -120,7 +125,7 @@ export function createTurnLoop(config: TurnLoopConfig): TurnLoop {
   }
 
   return {
-    runTurn(request: TurnRequest): TurnResult {
+    async runTurn(request: TurnRequest): Promise<TurnResult> {
       if (!Number.isInteger(request.turn) || request.turn < 1) {
         throw new TurnLoopError(
           'INVALID_TURN',
@@ -148,7 +153,7 @@ export function createTurnLoop(config: TurnLoopConfig): TurnLoop {
       let state = request.state;
       const outcomes: PhaseOutcome[] = [];
       for (const phase of request.phases) {
-        const result = runPhase(request.turn, phase, state, request.source);
+        const result = await runPhase(request.turn, phase, state, request.source);
         state = result.state;
         outcomes.push(result.outcome);
       }
