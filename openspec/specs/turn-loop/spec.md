@@ -18,7 +18,7 @@ The loop SHALL execute one turn by running its declared phases in the order give
 - **THEN** the journal contains a turn-start event carrying the turn number and the declared phase list
 
 ### Requirement: Every proposal passes the gate
-For each phase the loop SHALL request a proposal from the source and evaluate it through the validation gate against the current state; no content SHALL be applied without gate acceptance. A rejected proposal SHALL consume one attempt and retry; a source that returns no proposal SHALL consume one attempt.
+For each phase the loop SHALL request a proposal from the source and evaluate it through the validation gate against the current state; no content SHALL be applied without gate acceptance. The source MAY return its proposal as a promise, which the loop SHALL await, treating the resolved value as the attempt's proposal. A rejected proposal SHALL consume one attempt and retry; a source that returns no proposal SHALL consume one attempt.
 
 #### Scenario: Accepted proposal is applied
 - **WHEN** the gate accepts a phase's proposal
@@ -31,6 +31,18 @@ For each phase the loop SHALL request a proposal from the source and evaluate it
 #### Scenario: A declined source consumes an attempt
 - **WHEN** the source returns no proposal for an attempt
 - **THEN** that attempt is consumed and recorded with a reason
+
+#### Scenario: An async source's resolved candidate is evaluated
+- **WHEN** a source returns a promise that resolves to a proposal
+- **THEN** the loop awaits it and the resolved proposal is evaluated through the gate
+
+#### Scenario: An async decline consumes an attempt
+- **WHEN** a source returns a promise that resolves to no proposal
+- **THEN** that attempt is consumed and the source is asked again
+
+#### Scenario: Synchronous sources are unchanged
+- **WHEN** a source returns its proposal directly, without a promise
+- **THEN** the loop evaluates it exactly as before
 
 ### Requirement: Accepted effects apply in order as journaled deltas
 When the gate accepts a proposal, the loop SHALL apply its effects in their listed order — `set` assigns the value, creating plain-object intermediates as needed; `add` adds to the existing finite number at the path — journal exactly one state-delta event recording the turn, the phase, and the applied changes, then journal the phase completion.
@@ -77,7 +89,7 @@ The loop SHALL apply state changes through exported, pure delta-application func
 - **THEN** the resulting state deeply equals the state the loop returned
 
 ### Requirement: Typed errors at the boundary
-Invalid loop configuration — a bad journal, a bad gate, a non-positive attempt maximum — and invalid turn requests — a non-positive turn number, an empty or malformed phase list, a state that is not a plain JSON object — SHALL fail with a single typed error carrying a stable code, before anything is journaled.
+Invalid loop configuration — a bad journal, a bad gate, a non-positive attempt maximum — and invalid turn requests — a non-positive turn number, an empty or malformed phase list, a state that is not a plain JSON object — SHALL fail with a single typed error carrying a stable code, before anything is journaled. Loop configuration SHALL be validated synchronously at construction; invalid turn requests SHALL reject the promise `runTurn` returns.
 
 #### Scenario: Invalid configuration rejected at construction
 - **WHEN** a loop is created with a bad journal, a bad gate, or a non-positive attempt maximum
@@ -85,4 +97,4 @@ Invalid loop configuration — a bad journal, a bad gate, a non-positive attempt
 
 #### Scenario: Invalid turn requests rejected before journaling
 - **WHEN** `runTurn` is called with a non-positive turn number, a malformed phase list, or a non-object state
-- **THEN** the call fails with a typed error and nothing is journaled
+- **THEN** the returned promise rejects with a typed error and nothing is journaled
