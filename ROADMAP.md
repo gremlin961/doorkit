@@ -16,7 +16,7 @@ what is out of scope. Standing constraints live in `openspec/config.yaml`.
 ## Phase 2 — Layer 1 content services (behind interfaces)
 
 - [x] `narrator-service` — narration through the ContentProposal pipeline.
-- [ ] `npc-actor-service` — NPC behavior proposals, validated by the gate.
+- [x] `npc-actor-service` — NPC behavior proposals, validated by the gate.
 - [ ] `scribe-service` — record-keeping / summarization service.
 - [ ] `budget-governor` — token budgets; regeneration retries count against them; silent seed-bank degradation when exhausted.
 
