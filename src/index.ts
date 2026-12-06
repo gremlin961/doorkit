@@ -83,3 +83,16 @@ export * from './llm/index.js';
 // unreachable. It owns no state, calls no gate, journals nothing, and
 // retries nothing: the turn loop remains the single checkpoint.
 export * from './narrator/index.js';
+
+// Layer 1 — the NPC actor (openspec/changes/npc-actor-service).
+//
+// The second content service: NPC behavior through the ContentProposal
+// pipeline. One actor per NPC — the dossier is configuration, the
+// request names no NPC, and a game routes per-phase requests to each
+// NPC's actor with a plain source function. The actor proposes behavior,
+// the loop's gate disposes: candidates pass through unmodified, every
+// LLM failure declines instead of throwing, and transport failures
+// report llm_down to the degradation tracker. It owns no state, calls no
+// gate, journals nothing, and retries nothing: the turn loop remains the
+// single checkpoint.
+export * from './npc-actor/index.js';

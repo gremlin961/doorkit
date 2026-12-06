@@ -9,32 +9,16 @@
  * state as JSON (preconditions and effects are evaluated against it), and
  * — on retries — the previous rejection reasons as feedback demanding a
  * different proposal.
+ *
+ * The contract text itself lives in the proposal module
+ * (`src/proposal/contract.ts`) — the one canonical description of the
+ * schema, shared by every LLM-facing content service; this module
+ * re-exports it for backward compatibility.
  */
+import { PROPOSAL_JSON_CONTRACT } from '../proposal/contract.js';
 import type { ProposalRequest } from '../turn/index.js';
 
-/**
- * The engine-owned output contract, appended to every narrator system
- * prompt. It describes the ContentProposal schema exactly as the
- * validation gate enforces it: tags, preconditions, narration, effects.
- */
-export const PROPOSAL_JSON_CONTRACT = [
-  'OUTPUT CONTRACT — reply with ONE JSON object and nothing else, exactly this shape:',
-  '{',
-  '  "tags": ["kebab-case-tag"],',
-  '  "preconditions": [{ "path": "gold", "op": "gte", "value": 50 }],',
-  '  "narration": "The prose shown to the player.",',
-  '  "effects": [{ "path": "gold", "op": "add", "value": -50 }]',
-  '}',
-  'Rules:',
-  '- "tags": one or more kebab-case tags (lowercase letters, digits, hyphens).',
-  '- "preconditions": conditions that must hold in the current state; use an empty array when none.',
-  '  - "op" is one of eq, ne, lt, lte, gt, gte (these require "value") or exists, missing (no "value").',
-  '- "narration": non-empty prose; dialogue included.',
-  '- "effects": state operations applied in order; use an empty array when none.',
-  '  - "op" is "set" (assign "value", creating missing paths) or "add" (add to an existing number).',
-  '- "path" is a dot path of identifiers into game state, e.g. "gold" or "quest.stage".',
-  '- Every field is required; no extra fields; every value must be JSON.',
-].join('\n');
+export { PROPOSAL_JSON_CONTRACT };
 
 /** Builds the system prompt: the game's voice plus the engine's contract. */
 export function buildSystemPrompt(system: string): string {

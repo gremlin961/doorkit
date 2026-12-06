@@ -9,6 +9,7 @@ import {
   createEventTypeRegistry,
   createJournal,
   createNarrator,
+  createNpcActor,
   createRandomness,
   createTurnLoop,
   createValidationGate,
@@ -287,6 +288,173 @@ describe('narrator service (package root export)', () => {
       phases: ['action'],
       state: { gold: 100 },
       source: (request) => narrator.propose(request),
+    });
+
+    expect(result.phases[0]).toMatchObject({
+      status: 'skipped',
+      attempts: 3,
+      reasons: ['source returned no proposal'],
+    });
+    // Each failed attempt reported llm_down — every report is a fact.
+    expect(tracker.status).toEqual({ degraded: true, trigger: 'llm_down', detail: 'connection refused' });
+    expect(journal.events.filter((event) => event.type === 'degraded.entered')).toHaveLength(3);
+    expect(journal.events.map((event) => event.type)).toEqual([
+      'turn.started',
+      'degraded.entered',
+      'degraded.entered',
+      'degraded.entered',
+      'turn.phase_skipped',
+    ]);
+    expect(journal.events.some((event) => event.type === 'state.delta')).toBe(false);
+  });
+});
+
+describe('npc-actor service (package root export)', () => {
+  /** A journal with every event type the assembled game needs. */
+  function createGameJournal() {
+    return createJournal(
+      createEventTypeRegistry([
+        ...coreEventTypeDefinitions,
+        ...turnEventDefinitions,
+        ...degradedEventDefinitions,
+      ]),
+    );
+  }
+
+  /** A fake client serving a scripted sequence of completion texts. */
+  function scriptedClient(...texts: string[]): { client: LlmClient; calls: LlmCompletionRequest[] } {
+    const calls: LlmCompletionRequest[] = [];
+    const queue = [...texts];
+    return {
+      calls,
+      client: {
+        async complete(request) {
+          calls.push(request);
+          return { ok: true, text: queue.shift() ?? '{}' };
+        },
+      },
+    };
+  }
+
+  const worldVoice = 'The Rusty Tankard, late evening. The party has just kicked down the door.';
+  const directive = (request: { phase: string }) => `Propose the ${request.phase} behavior.`;
+
+  const graskDossier = 'Grask the goblin. Snarls in short sentences. Wants the shiny knife.';
+  const martaDossier = 'Marta the barkeep. Warm, weary, knows every rumor in town.';
+
+  const graskBehaviorText =
+    '{"tags":["goblin-ambush"],"preconditions":[],"narration":"Grask lunges at the torch.","effects":[{"path":"hp","op":"add","value":-2}]}';
+  const martaBehaviorText =
+    '{"tags":["tavern"],"preconditions":[],"narration":"Marta slides a pint down the bar.","effects":[{"path":"gold","op":"add","value":-5}]}';
+
+  it('routes each NPC phase to its own actor; accepted behavior is applied, journaled, and replayed', async () => {
+    const journal = createGameJournal();
+    const tracker = createDegradationTracker({ journal });
+    const gate = createValidationGate({ journal });
+    const loop = createTurnLoop({ journal, gate });
+    const graskClient = scriptedClient(graskBehaviorText);
+    const martaClient = scriptedClient(martaBehaviorText);
+    const grask = createNpcActor({
+      client: graskClient.client,
+      dossier: graskDossier,
+      prompts: { system: worldVoice, directive },
+      degradation: tracker,
+    });
+    const marta = createNpcActor({
+      client: martaClient.client,
+      dossier: martaDossier,
+      prompts: { system: worldVoice, directive },
+      degradation: tracker,
+    });
+    // The game's routing: one plain source function, phase → actor.
+    const actors = new Map([
+      ['goblin-action', grask],
+      ['marta-action', marta],
+    ]);
+
+    const result = await loop.runTurn({
+      turn: 1,
+      phases: ['goblin-action', 'marta-action'],
+      state: { gold: 100, hp: 10 },
+      source: (request) => actors.get(request.phase)!.propose(request),
+    });
+
+    expect(result.phases[0]).toMatchObject({ status: 'completed', attempts: 1 });
+    expect(result.phases[1]).toMatchObject({ status: 'completed', attempts: 1 });
+    expect(result.state).toEqual({ gold: 95, hp: 8 });
+    expect(journal.events.map((event) => event.type)).toEqual([
+      'turn.started',
+      'content.accepted',
+      'state.delta',
+      'turn.phase_completed',
+      'content.accepted',
+      'state.delta',
+      'turn.phase_completed',
+    ]);
+
+    // Each NPC spoke with its own persona: the dossier is config, the
+    // request named no NPC.
+    expect(graskClient.calls[0]!.messages[0]!.content).toContain(graskDossier);
+    expect(graskClient.calls[0]!.messages[0]!.content).not.toContain(martaDossier);
+    expect(martaClient.calls[0]!.messages[0]!.content).toContain(martaDossier);
+    expect(martaClient.calls[0]!.messages[0]!.content).not.toContain(graskDossier);
+
+    // Replay: fold every event through one composed game reducer —
+    // re-materialization of recorded facts, never re-simulation.
+    const replayed = reMaterialize(journal, (current, event) => applyDeltaEvent(current, event), {
+      gold: 100,
+      hp: 10,
+    });
+    expect(replayed).toEqual(result.state);
+  });
+
+  it('a near-miss behavior candidate is rejected by the gate, and the retry prompt carries the reasons', async () => {
+    const journal = createGameJournal();
+    const gate = createValidationGate({ journal });
+    const loop = createTurnLoop({ journal, gate });
+    const nearMiss = '{"tags":["goblin-ambush"],"narration":"Preconditions and effects are missing."}';
+    const { client, calls } = scriptedClient(nearMiss, graskBehaviorText);
+    const grask = createNpcActor({
+      client,
+      dossier: graskDossier,
+      prompts: { system: worldVoice, directive },
+    });
+
+    const result = await loop.runTurn({
+      turn: 1,
+      phases: ['goblin-action'],
+      state: { gold: 100, hp: 10 },
+      source: (request) => grask.propose(request),
+    });
+
+    expect(result.phases[0]).toMatchObject({ status: 'completed', attempts: 2 });
+    expect(journal.events.filter((event) => event.type === 'content.rejected')).toHaveLength(1);
+    const retryPrompt = calls[1]!.messages[1]!.content;
+    expect(retryPrompt).toContain('Your previous proposal was rejected:');
+    expect(retryPrompt).toContain('missing required field "preconditions"');
+    expect(retryPrompt).toContain('missing required field "effects"');
+  });
+
+  it('an LLM-down actor reports llm_down, skips the phase, and the degraded status is queryable', async () => {
+    const journal = createGameJournal();
+    const tracker = createDegradationTracker({ journal });
+    const gate = createValidationGate({ journal });
+    const loop = createTurnLoop({ journal, gate });
+    const downClient: LlmClient = {
+      complete: () => Promise.resolve({ ok: false, kind: 'network', detail: 'connection refused' }),
+    };
+    const grask = createNpcActor({
+      client: downClient,
+      dossier: graskDossier,
+      prompts: { system: worldVoice, directive },
+      degradation: tracker,
+    });
+
+    const result = await loop.runTurn({
+      turn: 2,
+      phases: ['goblin-action'],
+      state: { gold: 100, hp: 10 },
+      source: (request) => grask.propose(request),
     });
 
     expect(result.phases[0]).toMatchObject({
